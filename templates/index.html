@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dungeon Forge — Procedural D&amp;D Map Studio</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Toolbar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-crest" aria-hidden="true">❖</span>
+        <div>
+          <h1>Dungeon Forge</h1>
+          <span class="brand-sub">D&amp;D Overhead Cartographer</span>
+        </div>
+      </div>
+
+      <div class="tool-group" role="toolbar" aria-label="Editor tools">
+        <button class="tool-btn active" data-tool="select" title="Select &amp; Move (V)">
+          <span class="tool-icon">↖</span> Select
+        </button>
+        <button class="tool-btn" data-tool="place" title="Place Selected Artifact (P)">
+          <span class="tool-icon">＋</span> Artifact
+        </button>
+        <button class="tool-btn" data-tool="label" title="Add Map Label (L)">
+          <span class="tool-icon">T</span> Label
+        </button>
+        <button class="tool-btn" data-tool="erase" title="Erase Artifact or Label (E)">
+          <span class="tool-icon">✕</span> Erase
+        </button>
+        <button class="tool-btn" data-tool="pan" title="Pan Map (Space + Drag)">
+          <span class="tool-icon">✋</span> Pan
+        </button>
+      </div>
+
+      <div class="tool-group">
+        <button id="btn-undo" class="icon-btn" title="Undo (Ctrl+Z)" disabled>↶</button>
+        <button id="btn-redo" class="icon-btn" title="Redo (Ctrl+Y)" disabled>↷</button>
+        <span class="divider"></span>
+        <button id="btn-zoom-out" class="icon-btn" title="Zoom Out">−</button>
+        <span id="zoom-readout" class="zoom-readout">100%</span>
+        <button id="btn-zoom-in" class="icon-btn" title="Zoom In">+</button>
+        <button id="btn-fit" class="small-btn" title="Fit Map to Viewport (F)">Fit</button>
+      </div>
+
+      <div class="tool-group right-actions">
+        <div class="view-switch" role="group" aria-label="Map visibility mode">
+          <button id="btn-view-dm" class="view-btn active" title="Show secret doors, traps, and DM notes">DM View</button>
+          <button id="btn-view-player" class="view-btn" title="Hide secret doors, traps, and DM-only labels">Player View</button>
+        </div>
+        <button id="btn-export-png" class="action-btn" title="Download high-res PNG of current view">Export PNG</button>
+        <button id="btn-export-svg" class="action-btn" title="Download scalable SVG of current view">Export SVG</button>
+        <button id="btn-save-json" class="small-btn" title="Save dungeon JSON">Save</button>
+        <button id="btn-load-json" class="small-btn" title="Load dungeon JSON">Load</button>
+        <input id="file-load-json" type="file" accept=".json,application/json" hidden />
+      </div>
+    </header>
+
+    <!-- Main 3-Pane Studio -->
+    <div class="workspace">
+      <!-- Left Sidebar: Generation & Map Options -->
+      <aside class="sidebar sidebar-left">
+        <section class="panel-section">
+          <h2 class="section-title">Generator</h2>
+
+          <div class="field">
+            <label>Dungeon Size</label>
+            <div class="segmented" id="size-selector">
+              {% for s in config.sizes %}
+              <button
+                type="button"
+                class="seg-btn {% if s.id == 'medium' %}active{% endif %}"
+                data-size="{{ s.id }}"
+                title="{{ s.description }}"
+              >
+                {{ s.name }}
+              </button>
+              {% endfor %}
+            </div>
+            <div id="size-hint" class="field-hint"></div>
+          </div>
+
+          <div class="field">
+            <label for="archetype-select">Dungeon Archetype</label>
+            <select id="archetype-select" class="select-input">
+              {% for a in config.archetypes %}
+              <option value="{{ a.id }}">{{ a.name }}</option>
+              {% endfor %}
+            </select>
+            <p id="archetype-desc" class="field-hint"></p>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label for="complexity-slider">Complexity</label>
+              <span id="complexity-badge" class="badge">3 — Balanced</span>
+            </div>
+            <input id="complexity-slider" type="range" min="1" max="5" step="1" value="3" />
+            <div class="range-labels">
+              <span>Simple</span>
+              <span>Balanced</span>
+              <span>Labyrinth</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="seed-input">Seed (optional)</label>
+            <div class="seed-row">
+              <input id="seed-input" type="text" class="text-input" placeholder="Random seed" />
+              <button id="btn-random-seed" class="icon-btn" type="button" title="Roll new random seed">🎲</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Door Placement</label>
+            <div class="segmented" id="door-placement-selector">
+              <button
+                type="button"
+                class="seg-btn active"
+                data-door-placement="edge"
+                title="Place doors flush on square edges at room thresholds"
+              >
+                Edge
+              </button>
+              <button
+                type="button"
+                class="seg-btn"
+                data-door-placement="center"
+                title="Place doors in the middle of corridor squares"
+              >
+                Center
+              </button>
+            </div>
+          </div>
+
+          <div class="checkbox-stack">
+            <label class="check-row">
+              <input id="chk-auto-populate" type="checkbox" checked />
+              <span>Auto-populate thematic artifacts</span>
+            </label>
+            <label class="check-row">
+              <input id="chk-auto-label" type="checkbox" checked />
+              <span>Auto-number dungeon chambers</span>
+            </label>
+          </div>
+
+          <button id="btn-generate" class="primary-btn" type="button">
+            Generate Dungeon
+          </button>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="section-title">Cartography Style</h2>
+          <div class="segmented" id="theme-selector">
+            <button type="button" class="seg-btn active" data-theme="parchment">Parchment</button>
+            <button type="button" class="seg-btn" data-theme="blueprint">Blue</button>
+            <button type="button" class="seg-btn" data-theme="dark">Dark Stone</button>
+          </div>
+          <div class="checkbox-stack" style="margin-top: 8px;">
+            <label class="check-row">
+              <input id="chk-grid" type="checkbox" checked />
+              <span>Show 5-ft square grid</span>
+            </label>
+            <label class="check-row">
+              <input id="chk-scale-bar" type="checkbox" checked />
+              <span>Show map title &amp; scale bar</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="panel-section room-key-section">
+          <div class="field-row">
+            <h2 class="section-title" style="margin-bottom: 0;">Chamber Key</h2>
+            <span id="dungeon-stats" class="mini-stat">0 rooms</span>
+          </div>
+          <ul id="room-key-list" class="room-key-list"></ul>
+        </section>
+      </aside>
+
+      <!-- Center Map Viewport -->
+      <main class="viewport" id="viewport">
+        <canvas id="dungeon-canvas"></canvas>
+
+        <!-- Inline Quick Label Popover -->
+        <div id="label-popover" class="label-popover hidden">
+          <div class="popover-title">Add Map Label</div>
+          <input id="popover-label-text" type="text" class="text-input" placeholder="e.g. Crypt of the Fallen" />
+          <div class="popover-row">
+            <select id="popover-label-style" class="select-input">
+              <option value="room">Room Title</option>
+              <option value="number">Area Number</option>
+              <option value="note">DM Callout Note</option>
+            </select>
+            <label class="check-row compact">
+              <input id="popover-label-dm" type="checkbox" />
+              <span>DM Only</span>
+            </label>
+          </div>
+          <div class="popover-actions">
+            <button id="popover-cancel" class="small-btn" type="button">Cancel</button>
+            <button id="popover-confirm" class="action-btn" type="button">Place Label</button>
+          </div>
+        </div>
+
+        <!-- Bottom Status / Hover HUD -->
+        <div class="viewport-hud">
+          <span id="hud-coords">Tile: —</span>
+          <span class="hud-sep">•</span>
+          <span id="hud-mode">Mode: Select</span>
+          <span class="hud-sep">•</span>
+          <span id="hud-hint">Click to select, R to rotate, scroll to zoom, Space+drag to pan</span>
+        </div>
+
+        <!-- Hover Tooltip for DM notes -->
+        <div id="map-tooltip" class="map-tooltip hidden"></div>
+      </main>
+
+      <!-- Right Sidebar: Artifact Palette & Selected Item Inspector -->
+      <aside class="sidebar sidebar-right">
+        <section class="panel-section">
+          <div class="field-row">
+            <h2 class="section-title" style="margin-bottom: 0;">Artifacts</h2>
+            <span class="mini-stat">Keys 1–0 • R rotate</span>
+          </div>
+          <div id="artifact-palette" class="artifact-grid"></div>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="section-title">Quick Labels</h2>
+          <div class="label-presets">
+            <button type="button" class="preset-btn" data-label-style="room">+ Room Title</button>
+            <button type="button" class="preset-btn" data-label-style="number">+ Area #</button>
+            <button type="button" class="preset-btn" data-label-style="note">+ DM Note</button>
+          </div>
+        </section>
+
+        <section class="panel-section inspector-section">
+          <h2 class="section-title">Inspector</h2>
+          <div id="inspector-empty" class="inspector-empty">
+            Select any artifact or label on the map to inspect, rotate, annotate, or delete it.
+            <ul class="shortcut-list">
+              <li><kbd>1</kbd>–<kbd>0</kbd> Pick artifact to place</li>
+              <li><kbd>R</kbd> Rotate 90°</li>
+              <li><kbd>L</kbd> Add custom label</li>
+              <li><kbd>Del</kbd> Delete selected item</li>
+              <li><kbd>Ctrl+Z</kbd> Undo change</li>
+            </ul>
+          </div>
+
+          <!-- Artifact Inspector Form -->
+          <div id="inspector-artifact" class="inspector-form hidden">
+            <div class="inspector-header">
+              <strong id="insp-art-name">Artifact</strong>
+              <span id="insp-art-pos" class="mini-stat">(0, 0)</span>
+            </div>
+
+            <div class="field">
+              <label>Orientation</label>
+              <div class="btn-row">
+                <button id="insp-art-rot-ccw" class="small-btn" type="button">↺ −90°</button>
+                <span id="insp-art-rot-val" class="rot-val">0°</span>
+                <button id="insp-art-rot-cw" class="small-btn" type="button">↻ +90°</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="insp-art-label">Short Map Tag (optional)</label>
+              <input id="insp-art-label" type="text" class="text-input" placeholder="e.g. Trapped, Locked" />
+            </div>
+
+            <div class="field">
+              <label for="insp-art-note">DM Description / Mechanics</label>
+              <textarea id="insp-art-note" class="textarea-input" rows="3" placeholder="DC, damage, loot contents..."></textarea>
+            </div>
+
+            <label class="check-row">
+              <input id="insp-art-dm" type="checkbox" />
+              <span>DM Only (hidden in Player View)</span>
+            </label>
+
+            <div class="inspector-footer">
+              <button id="insp-art-delete" class="danger-btn" type="button">Delete Artifact</button>
+            </div>
+          </div>
+
+          <!-- Label Inspector Form -->
+          <div id="inspector-label" class="inspector-form hidden">
+            <div class="inspector-header">
+              <strong>Map Label</strong>
+              <span id="insp-lbl-pos" class="mini-stat">(0, 0)</span>
+            </div>
+
+            <div class="field">
+              <label for="insp-lbl-text">Label Text</label>
+              <input id="insp-lbl-text" type="text" class="text-input" />
+            </div>
+
+            <div class="field">
+              <label for="insp-lbl-style">Label Style</label>
+              <select id="insp-lbl-style" class="select-input">
+                <option value="room">Room Title</option>
+                <option value="number">Area Number Badge</option>
+                <option value="note">DM Callout Note</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <div class="field-row">
+                <label for="insp-lbl-size">Font Size</label>
+                <span id="insp-lbl-size-val" class="mini-stat">13px</span>
+              </div>
+              <input id="insp-lbl-size" type="range" min="9" max="24" step="1" value="13" />
+            </div>
+
+            <label class="check-row">
+              <input id="insp-lbl-dm" type="checkbox" />
+              <span>DM Only (hidden in Player View)</span>
+            </label>
+
+            <div class="inspector-footer">
+              <button id="insp-lbl-delete" class="danger-btn" type="button">Delete Label</button>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    window.DUNGEON_CONFIG = {{ config | tojson }};
+  </script>
+  <script src="{{ url_for('static', filename='js/icons.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/renderer.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/svg_exporter.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
